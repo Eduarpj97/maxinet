@@ -362,7 +362,7 @@ if [[ -d "/etc/maxinet" ]]; then
                 _zv_icb=$(jq -r '.ignoreClientBandwidth // false' /etc/zivpn/config.json 2>/dev/null)
                 _zv_pmtu=$(jq -r '.disablePathMTUDiscovery // false' /etc/zivpn/config.json 2>/dev/null)
                 _zv_ka=$(jq -r '.keepAlivePeriod // 0' /etc/zivpn/config.json 2>/dev/null)
-                if [[ "$_zv_mode" != "command" || "${_zv_rwc:-0}" -lt 33554432 || "${_zv_rwconn:-0}" -ne 16777216 || "${_zv_up:-0}" -ne 200 || "$_zv_ll" != "info" || "$_zv_icb" != "true" || "$_zv_pmtu" != "true" || "${_zv_ka:-0}" -eq 0 ]]; then
+                if [[ "$_zv_mode" != "command" || "${_zv_rwc:-0}" -lt 33554432 || "${_zv_rwconn:-0}" -ne 16777216 || "${_zv_up:-0}" -ne 200 || "$_zv_ll" != "info" || "$_zv_icb" != "true" || "$_zv_pmtu" != "true" || "${_zv_ka:-0}" -eq 0 ]] || ! grep -q 'ABN_' /etc/zivpn/auth.sh 2>/dev/null; then
                     # 1) Crear auth.sh — intentar con la función del módulo, fallback inline
                     local _auth_ok=0
                     if [[ -f /etc/maxinet/protocolos/zipvpn.sh ]]; then
@@ -393,6 +393,16 @@ if [ "$AUTH_TEST" != "1" ]; then
     chmod 600 "$CONEX_DB" 2>/dev/null
     if [ "$(wc -l < "$CONEX_DB" 2>/dev/null || echo 0)" -gt 20000 ]; then
         tail -n 10000 "$CONEX_DB" > "$CONEX_DB.pod" 2>/dev/null && mv -f "$CONEX_DB.pod" "$CONEX_DB" 2>/dev/null
+    fi
+fi
+if [ "$OK" = 1 ] && [ "$AUTH_TEST" != "1" ] && command -v iptables >/dev/null 2>&1; then
+    _zip="${ADDR%:*}"
+    if [ -n "$_zip" ] && [ "$_zip" != "127.0.0.1" ] && [ "$_zip" != "0.0.0.0" ]; then
+        _zu="zivpn_${AUTH}"
+        iptables -N "ABN_${_zu}_IN" 2>/dev/null; iptables -C "ABN_${_zu}_IN" -j RETURN 2>/dev/null || iptables -A "ABN_${_zu}_IN" -j RETURN 2>/dev/null
+        iptables -N "ABN_${_zu}_OUT" 2>/dev/null; iptables -C "ABN_${_zu}_OUT" -j RETURN 2>/dev/null || iptables -A "ABN_${_zu}_OUT" -j RETURN 2>/dev/null
+        iptables -C INPUT -s "$_zip" -j "ABN_${_zu}_IN" 2>/dev/null || iptables -I INPUT 1 -s "$_zip" -j "ABN_${_zu}_IN" 2>/dev/null
+        iptables -C OUTPUT -d "$_zip" -j "ABN_${_zu}_OUT" 2>/dev/null || iptables -I OUTPUT 1 -d "$_zip" -j "ABN_${_zu}_OUT" 2>/dev/null
     fi
 fi
 [ "$OK" = 1 ] && { printf '%s\n' "$AUTH"; exit 0; }

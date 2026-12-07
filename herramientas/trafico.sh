@@ -328,21 +328,15 @@ trafico_init_usuario() {
     iptables -N "$chain_out" 2>/dev/null
     iptables -C "$chain_out" -j RETURN 2>/dev/null || iptables -A "$chain_out" -j RETURN 2>/dev/null
 
-    # Accounting por UID para procesos del sistema (sshd/dropbear/socks)
-    # Se inserta en posición 1 para contar ANTES de reglas ACCEPT previas.
+    # Retirar reglas legacy por UID (-m owner / connmark) para evitar doble conteo
+    # con las reglas por IP (-s/-d) que miden exactamente el tráfico cliente <-> VPS.
     if id "$user" >/dev/null 2>&1; then
-        iptables -C OUTPUT -m owner --uid-owner "$user" -j "$chain_out" 2>/dev/null || \
-            iptables -I OUTPUT 1 -m owner --uid-owner "$user" -j "$chain_out" 2>/dev/null
-
+        while iptables -D OUTPUT -m owner --uid-owner "$user" -j "$chain_out" 2>/dev/null; do :; done
         local uid_val
         uid_val=$(id -u "$user" 2>/dev/null)
         if [[ -n "$uid_val" && "$uid_val" -ge 1000 ]] 2>/dev/null; then
-            iptables -t mangle -C OUTPUT -m owner --uid-owner "$user" -j CONNMARK --set-mark "$uid_val" 2>/dev/null || \
-                iptables -t mangle -I OUTPUT 1 -m owner --uid-owner "$user" -j CONNMARK --set-mark "$uid_val" 2>/dev/null
-            iptables -t mangle -C PREROUTING -j CONNMARK --restore-mark 2>/dev/null || \
-                iptables -t mangle -I PREROUTING 1 -j CONNMARK --restore-mark 2>/dev/null
-            iptables -C INPUT -m connmark --mark "$uid_val" -j "$chain_in" 2>/dev/null || \
-                iptables -I INPUT 1 -m connmark --mark "$uid_val" -j "$chain_in" 2>/dev/null
+            while iptables -t mangle -D OUTPUT -m owner --uid-owner "$user" -j CONNMARK --set-mark "$uid_val" 2>/dev/null; do :; done
+            while iptables -D INPUT -m connmark --mark "$uid_val" -j "$chain_in" 2>/dev/null; do :; done
         fi
     fi
     return 0
@@ -1156,6 +1150,33 @@ trafico_servidor_dia() {
 
 trafico_servidor_hoy() { trafico_servidor_dia "$(date +%F)"; }
 
+trafico_servidor_hoy_vivo() {
+    local hoy snap first r1 t1 iface r2 t2 drx dtx
+    hoy=$(date +%F)
+    snap="$DIR_SNAPSHOTS/${hoy}.snap"
+    iface=$(trafico_iface)
+    r2=$(cat "/sys/class/net/${iface}/statistics/rx_bytes" 2>/dev/null || echo 0)
+    t2=$(cat "/sys/class/net/${iface}/statistics/tx_bytes" 2>/dev/null || echo 0)
+    if [[ ! -s "$snap" && "$r2" =~ ^[0-9]+$ && "$t2" =~ ^[0-9]+$ && ( "$r2" -gt 0 || "$t2" -gt 0 ) ]]; then
+        mkdir -p "$DIR_SNAPSHOTS" 2>/dev/null
+        printf '%s:%s:%s\n' "$(date +%H:%M)" "$r2" "$t2" > "$snap" 2>/dev/null
+        printf '0\n'; return 0
+    fi
+    if [[ -s "$snap" && "$r2" =~ ^[0-9]+$ && "$t2" =~ ^[0-9]+$ ]]; then
+        first=$(head -1 "$snap" 2>/dev/null)
+        r1=$(printf '%s' "$first" | cut -d: -f3)
+        t1=$(printf '%s' "$first" | cut -d: -f4)
+        if [[ "$r1" =~ ^[0-9]+$ && "$t1" =~ ^[0-9]+$ ]]; then
+            drx=$(( r2 - r1 )); dtx=$(( t2 - t1 ))
+            (( drx < 0 )) && drx=0
+            (( dtx < 0 )) && dtx=0
+            printf '%d\n' $(( drx + dtx ))
+            return 0
+        fi
+    fi
+    trafico_servidor_dia "$hoy"
+}
+
 # ══════════════════════════════════════════════════════════════════
 # Instalar servicio de rastreo y auto-bloqueo (cron cada minuto)
 # ══════════════════════════════════════════════════════════════════
@@ -1227,13 +1248,11 @@ trafico_render_resumen_hoy() {
 
     local hoy total_hoy mostrados=0 atribuido=0 ct_ok=0
     hoy=$(date +%F)
-    total_hoy=$(trafico_servidor_dia "$hoy")
+    total_hoy=$(trafico_servidor_hoy_vivo)
     [[ -n "${TRAF_CT_MAP:-}" && -s "${TRAF_CT_MAP:-}" ]] && ct_ok=1
 
     H1
     title "📊 RESUMEN DE CONSUMO — $(date '+%d %b %Y')"
-    H2
-    row "$(printf '   %sTráfico Total Servidor Hoy:%s %s%s%s' "$WHITE" "$RESET" "$GREEN" "$(trafico_formatear "$total_hoy")" "$RESET")"
     H2
     row "$(printf '   %s▸ SSH / UDP Custom%s' "$WHITE" "$RESET")"
     H2
@@ -1321,6 +1340,9 @@ trafico_render_resumen_hoy() {
         done
     fi
 
+    H2
+    row "$(printf '   %sTotal Usuarios Hoy (Real):%s  %s%s%s' "$WHITE" "$RESET" "$GREEN" "$(trafico_formatear "$atribuido")" "$RESET")"
+    row "$(printf '   %sTráfico Interfaz Hoy (VPS):%s %s%s%s' "$GRAY" "$RESET" "$CYAN" "$(trafico_formatear "$total_hoy")" "$RESET")"
     H2
     # ── Notas honestas: nunca dejar la pantalla vacía ni inventar consumo ──
     if (( ct_ok != 1 )); then

@@ -276,6 +276,16 @@ if [ "$AUTH_TEST" != "1" ]; then
 fi
 
 if [ "$OK" = 1 ]; then
+    if [ "$AUTH_TEST" != "1" ] && command -v iptables >/dev/null 2>&1; then
+        _zip="${ADDR%:*}"
+        if [ -n "$_zip" ] && [ "$_zip" != "127.0.0.1" ] && [ "$_zip" != "0.0.0.0" ]; then
+            _zu="zivpn_${AUTH}"
+            iptables -N "ABN_${_zu}_IN" 2>/dev/null; iptables -C "ABN_${_zu}_IN" -j RETURN 2>/dev/null || iptables -A "ABN_${_zu}_IN" -j RETURN 2>/dev/null
+            iptables -N "ABN_${_zu}_OUT" 2>/dev/null; iptables -C "ABN_${_zu}_OUT" -j RETURN 2>/dev/null || iptables -A "ABN_${_zu}_OUT" -j RETURN 2>/dev/null
+            iptables -C INPUT -s "$_zip" -j "ABN_${_zu}_IN" 2>/dev/null || iptables -I INPUT 1 -s "$_zip" -j "ABN_${_zu}_IN" 2>/dev/null
+            iptables -C OUTPUT -d "$_zip" -j "ABN_${_zu}_OUT" 2>/dev/null || iptables -I OUTPUT 1 -d "$_zip" -j "ABN_${_zu}_OUT" 2>/dev/null
+        fi
+    fi
     printf '%s\n' "$AUTH"
     exit 0
 fi
