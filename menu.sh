@@ -408,7 +408,7 @@ fi
 UPD_CACHE="/tmp/maxinet_upd_check"
 UPD_VER_FILE="/tmp/maxinet_upd_ver"
 UPD_NOW=$(date +%s)
-if [[ ! -f "$UPD_CACHE" ]] || (( UPD_NOW - $(cat "$UPD_CACHE" 2>/dev/null || echo 0) > 21600 )); then
+if [[ ! -f "$UPD_CACHE" ]] || (( UPD_NOW - $(cat "$UPD_CACHE" 2>/dev/null || echo 0) > 300 )); then
     echo "$UPD_NOW" > "$UPD_CACHE"
     (
         _upd_rv=$(curl -fsSL --max-time 3 -H "Cache-Control: no-cache" "https://raw.githubusercontent.com/Eduarpj97/maxinet/main/version.txt?t=$(date +%s)" 2>/dev/null | tr -d ' \n\r')
@@ -588,6 +588,10 @@ echo ""
 # ── MENÚ PRINCIPAL ──
 # Creación de usuarios primero, luego gestión, luego info/utilidades.
 # 🔄 Reiniciar VPS y 💾 Formatear VPS se movieron a 🧰 Herramientas.
+_upd_btn="🛠 ${MENU_UPDATE:-Update / Remover}"
+if [[ -n "$UPD_RV" && -n "$UPD_LV" ]] && (( $( _mv_vnum "$UPD_RV" ) > $( _mv_vnum "$UPD_LV" ) )); then
+    _upd_btn="🛠 ${MENU_UPDATE:-Update / Remover} ${GOLD}⬆ v${UPD_RV}${RESET}"
+fi
 SEL=$(nav_pick "► Opción:" \
     "👥 ${MENU_USERS:-Usuarios SSH}" \
     "➕ ${MENU_ADDSSH:-Crear Usuario SSH}" \
@@ -600,7 +604,7 @@ SEL=$(nav_pick "► Opción:" \
     "📈 ${MENU_TRAFFIC:-Tráfico & Uso}" \
     "☁️ ${MENU_XRAY:-Xray/V2Ray}" \
     "🧰 ${MENU_TOOLS:-Herramientas}" \
-    "🛠 ${MENU_UPDATE:-Update / Remover}" \
+    "$_upd_btn" \
     "📞 ${MENU_SUPPORT:-Soporte Maxinet}" \
     "🌐 ${MENU_LANGUAGE:-Idioma}" \
     "${RED}↩ ${MENU_EXIT:-Salir}${RESET}")
@@ -864,6 +868,12 @@ EOF
     clear
     mv_brand_header "${UPD_MENU_TITLE:-🛠 Actualizar / Remover}" "$(trx 'Actualiza, remueve o gestiona tu instalación Maxinet')"
     echo ""
+    _chk_rv=$(curl -fsSL --max-time 2 -H "Cache-Control: no-cache" "https://raw.githubusercontent.com/Eduarpj97/maxinet/main/version.txt?t=$(date +%s)" 2>/dev/null | tr -d ' \n\r')
+    [[ -n "$_chk_rv" ]] && { UPD_RV="$_chk_rv"; echo "$_chk_rv" > "$UPD_VER_FILE" 2>/dev/null || true; }
+    if [[ -n "$UPD_RV" && -n "$UPD_LV" ]] && (( $( _mv_vnum "$UPD_RV" ) > $( _mv_vnum "$UPD_LV" ) )); then
+        echo -e "  ${GOLD}🔔 ¡Nueva actualización disponible: v${UPD_LV} → v${UPD_RV}!${RESET}"
+        echo ""
+    fi
     UPD_LBL=(
         "🔄 ${UPD_UPDATE:-Actualizar Script} (v${UPD_LV:-?} → v${UPD_RV:-?})"
         "🗑 ${UPD_REMOVE:-Remover Script}"

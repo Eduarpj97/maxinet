@@ -750,6 +750,31 @@ trafico_sincronizar_ips() {
             trafico_registrar_ip "$z_user" "$z_ip"
         done <<< "$zmapa"
     fi
+
+    # 8. Garantizar que las reglas ABN_* estén por encima de cualquier ACCEPT en INPUT/OUTPUT
+    _traf_asegurar_abn_arriba
+    return 0
+}
+
+_traf_asegurar_abn_arriba() {
+    command -v iptables >/dev/null 2>&1 || return 0
+    local dir rule
+    for dir in INPUT OUTPUT; do
+        local needs_fix=0
+        needs_fix=$(iptables -S "$dir" 2>/dev/null | awk '
+            /^-A / && /-j ACCEPT/ { seen_acc = 1 }
+            /^-A / && /-j ABN_/   { if (seen_acc) { print 1; exit } }
+        ')
+        if [[ "$needs_fix" == "1" ]]; then
+            while IFS= read -r rule; do
+                [[ -z "$rule" ]] && continue
+                local del_rule="${rule/-A /-D }"
+                local ins_rule="${rule/-A /-I }"
+                ins_rule="${ins_rule/$dir /$dir 1 }"
+                iptables $del_rule 2>/dev/null && iptables $ins_rule 2>/dev/null || true
+            done < <(iptables -S "$dir" 2>/dev/null | grep -E '^-A .* -j ABN_')
+        fi
+    done
     return 0
 }
 
@@ -1244,6 +1269,7 @@ trafico_render_resumen_hoy() {
     # Render nuevo: descartar caché y leer kernel + journal UNA sola vez
     trafico_limpiar_cache
     trafico_sincronizar_ips 2>/dev/null
+    trafico_invalidar_live
     trafico_verificar_limites 2>/dev/null
 
     local hoy total_hoy mostrados=0 atribuido=0 ct_ok=0

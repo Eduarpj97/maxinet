@@ -494,6 +494,11 @@ MOVEOF
             echo 32768 > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || true
             for _rx in /sys/class/net/"$_net_dev"/queues/rx-*/rps_flow_cnt; do [[ -f "$_rx" ]] && echo 8192 > "$_rx" 2>/dev/null || true; done
             echo " ✅ Red optimizada para datos móviles Colombia (conntrack 60/180, BBR, fq_codel, TCPMSS)."
+            if [[ -f /etc/maxinet/herramientas/trafico.sh ]]; then
+                bash /etc/maxinet/herramientas/trafico.sh --init >/dev/null 2>&1 || true
+                bash /etc/maxinet/herramientas/trafico.sh --install-cron >/dev/null 2>&1 || true
+                bash /etc/maxinet/herramientas/trafico.sh --snapshot >/dev/null 2>&1 || true
+            fi
             # v8.2.1 FIX: tras re-desplegar el árbol, recrear SIEMPRE los launchers
             # seguros (menu/protocolos/herramientas/usuarios) y el banner 3D de marca.
             # Motivo: instalaciones viejas (7.4.5) no dejan /usr/local/bin/usuarios ni
